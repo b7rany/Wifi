@@ -166,24 +166,26 @@ private fun scanLocalNetwork(context: Context): NetworkInfo {
     val dhcp = wifi.dhcpInfo ?: throw IllegalStateException("تعذر قراءة معلومات Wi‑Fi. تأكد من اتصال الهاتف بالشبكة.")
     if (dhcp.ipAddress == 0 || dhcp.gateway == 0) throw IllegalStateException("الهاتف غير متصل بشبكة Wi‑Fi أو لم يحصل على عنوان IP.")
 
-    fun ipString(value: Int): String = listOf(0, 8, 16, 24).joinToString(".") { ((value shr it) and 0xff).toString() }
-    val phoneIp = ipString(dhcp.ipAddress)
-    val gateway = ipString(dhcp.gateway)
-    val mask = if (dhcp.netmask != 0) dhcp.netmask else 0x00FFFFFF
-    val networkBase = dhcp.ipAddress and mask
-    val broadcast = networkBase or mask.inv()
-    val first = networkBase + 1
-    val last = broadcast - 1
-    val count = (last - first + 1).coerceAtLeast(0)
-    if (count > 512) throw IllegalStateException("نطاق الشبكة واسع جداً للفحص الآمن التلقائي.")
+    fun ipString(value: Long): String = listOf(0, 8, 16, 24).joinToString(".") { ((value shr it) and 0xff).toString() }
+    val phone = dhcp.ipAddress.toLong() and 0xffffffffL
+    val router = dhcp.gateway.toLong() and 0xffffffffL
+    val phoneIp = ipString(phone)
+    val gateway = ipString(router)
+    val mask = (if (dhcp.netmask != 0) dhcp.netmask else 0x00FFFFFF).toLong() and 0xffffffffL
+    val networkBase = phone and mask
+    val broadcast = networkBase or (mask xor 0xffffffffL)
+    val first = networkBase + 1L
+    val last = broadcast - 1L
+    val count = (last - first + 1L).coerceAtLeast(0L)
+    if (count > 512L) throw IllegalStateException("نطاق الشبكة واسع جداً للفحص الآمن التلقائي.")
 
     val pool = Executors.newFixedThreadPool(32)
     try {
-        val jobs = (first..last).filter { it != dhcp.ipAddress && it != dhcp.gateway }.map { host ->
+        val jobs = (first..last).filter { it != phone && it != router }.map { host ->
             pool.submit(Callable {
                 val address = InetAddress.getByAddress(byteArrayOf(
-                    (host and 0xff).toByte(), ((host shr 8) and 0xff).toByte(),
-                    ((host shr 16) and 0xff).toByte(), ((host shr 24) and 0xff).toByte()
+                    (host and 0xffL).toByte(), ((host shr 8) and 0xffL).toByte(),
+                    ((host shr 16) and 0xffL).toByte(), ((host shr 24) and 0xffL).toByte()
                 ))
                 if (address.isReachable(350)) {
                     val hostName = try { address.canonicalHostName.takeIf { it != address.hostAddress } } catch (_: Exception) { null }
